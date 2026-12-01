@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
-import { ThemeConfigProvider } from "@/components/theme-customizer";
 import { Toaster } from "@/components/ui/sonner";
 
 const geistSans = Geist({
@@ -17,11 +16,11 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "OrbynAdmin",
-    template: "%s · OrbynAdmin",
+    default: "Project Planner",
+    template: "%s · Project Planner",
   },
   description:
-    "A polished admin & SaaS dashboard template built with Next.js, Tailwind and shadcn/ui.",
+    "Plan tasks, track progress, organise side jobs and stay on schedule.",
 };
 
 export default function RootLayout({
@@ -38,14 +37,12 @@ export default function RootLayout({
       <body className="min-h-full" suppressHydrationWarning>
         <ThemeProvider
           attribute="class"
-          defaultTheme="system"
-          enableSystem
+          defaultTheme="light"
+          forcedTheme="light"
           disableTransitionOnChange
         >
-          <ThemeConfigProvider>
-            {children}
-            <Toaster />
-          </ThemeConfigProvider>
+          {children}
+          <Toaster />
         </ThemeProvider>
       </body>
     </html>

@@ -1,5 +1,5 @@
 {
-  "name": "orbynadmin",
+  "name": "project-planner",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -40,5 +40,5 @@
     "tailwindcss": "^4",
     "typescript": "^5"
   },
-  "description": "OrbynAdmin — a free & open-source admin dashboard template built with Next.js 16, Tailwind CSS v4 and shadcn/ui."
+  "description": "Project Planner: a local-first project planning tool with tasks, timeline, structure, risks, costing and reporting."
 }
