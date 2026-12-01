@@ -6,20 +6,33 @@ import { toast } from "sonner";
 import { usePlanner, useConfirm } from "./store";
 import type { PlannerState } from "./types";
 import {
+  addMember,
+  CloudConflict,
   cloudConfigured,
+  cloudRevision,
   deleteCloudMedia,
   downloadCloudMedia,
+  listMembers,
   loadCloudProject,
+  removeMember,
   saveCloudProject,
   sendSignInCode,
+  sharedWithMe,
   signOut,
   supabase,
   uploadCloudMedia,
   verifySignInCode,
+  watchCloudProject,
+  type CloudProject,
+  type Member,
+  type SharedProject,
 } from "./cloud";
 import { getMedia, referencedMediaIds, setMediaMirror } from "./storage";
+import { merge3 } from "./merge";
+import { makePreset } from "./presets";
 
 export type CloudStatus = "off" | "connecting" | "syncing" | "synced" | "error";
+export type { Member, SharedProject };
 
 type CloudCtx = {
   configured: boolean;
@@ -27,17 +40,34 @@ type CloudCtx = {
   status: CloudStatus;
   error: string;
   lastSynced: string;
+  lastEditor: string; // email of whoever saved the open project last
+  /** Owner id of the cloud project open in this browser (your own id for your own project). */
+  project: string | null;
+  isOwnProject: boolean;
+  shared: SharedProject[];
+  pendingJoin: string | null;
   sendCode: (email: string) => Promise<void>;
   verifyCode: (email: string, code: string) => Promise<void>;
   signOut: () => Promise<void>;
   syncNow: () => Promise<void>;
+  refreshShared: () => Promise<void>;
+  openProject: (project: string) => Promise<void>;
+  listMembers: () => Promise<Member[]>;
+  invite: (email: string) => Promise<void>;
+  removeMember: (email: string) => Promise<void>;
+  leave: (project: string) => Promise<void>;
+  inviteLink: () => string;
 };
 
 const CloudContext = React.createContext<CloudCtx | null>(null);
 export const useCloud = () => React.useContext(CloudContext)!;
 
 const SYNC_KEY = "project-planner:cloud-sync";
-type SyncMark = { owner: string; updatedAt: string; hash: string };
+const ACTIVE_KEY = "project-planner:cloud-project";
+const JOIN_KEY = "project-planner:join";
+/** What this browser's copy was last in step with. `owner` is the signed-in user, `project` the project's owner id. */
+type SyncMark = { owner: string; project?: string; rev?: number; hash: string };
+type Base = { project: string; rev: number; state: PlannerState; hash: string };
 
 function hash(state: PlannerState) {
   const s = JSON.stringify(state);
@@ -45,15 +75,24 @@ function hash(state: PlannerState) {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return `${s.length}:${(h >>> 0).toString(36)}`;
 }
-const readMark = (): SyncMark | null => {
+const readJSON = <T,>(key: string): T | null => {
   try {
-    return JSON.parse(localStorage.getItem(SYNC_KEY) || "null");
+    return JSON.parse(localStorage.getItem(key) || "null");
   } catch {
     return null;
   }
 };
+const readMark = () => readJSON<SyncMark>(SYNC_KEY);
 const writeMark = (m: SyncMark) => localStorage.setItem(SYNC_KEY, JSON.stringify(m));
 const msg = (e: unknown) => (e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : String(e));
+const POLL_MS = 20000;
+
+async function uploadAllMedia(p: string, s: PlannerState) {
+  for (const id of referencedMediaIds(s)) {
+    const m = await getMedia(id);
+    if (m) await uploadCloudMedia(p, m);
+  }
+}
 
 export function CloudProvider({ children }: { children: React.ReactNode }) {
   const { state, replace, hydrated } = usePlanner();
@@ -62,12 +101,63 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = React.useState<CloudStatus>(cloudConfigured ? "connecting" : "off");
   const [error, setError] = React.useState("");
   const [lastSynced, setLastSynced] = React.useState("");
+  const [lastEditor, setLastEditor] = React.useState("");
+  const [project, setProject] = React.useState<string | null>(null);
+  const [shared, setShared] = React.useState<SharedProject[]>([]);
+  const [pendingJoin, setPendingJoin] = React.useState<string | null>(null);
   const [readyFor, setReadyFor] = React.useState<string | null>(null); // user whose first reconcile finished
   const ready = !!user && readyFor === user.id;
+
   const stateRef = React.useRef(state);
   React.useEffect(() => {
     stateRef.current = state;
   });
+  const userRef = React.useRef<User | null>(null);
+  const projectRef = React.useRef<string | null>(null);
+  const baseRef = React.useRef<Base | null>(null);
+  const queue = React.useRef<Promise<unknown>>(Promise.resolve());
+
+  /** Run cloud work one step at a time so saves and incoming changes never overlap. */
+  const enqueue = React.useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
+    const p = queue.current.then(fn, fn);
+    queue.current = p.catch(() => {});
+    return p;
+  }, []);
+
+  const setLocal = React.useCallback(
+    (s: PlannerState) => {
+      stateRef.current = s;
+      replace(s);
+    },
+    [replace]
+  );
+
+  const adopt = React.useCallback((u: User, p: string, cloud: CloudProject) => {
+    const h = hash(cloud.state);
+    baseRef.current = { project: p, rev: cloud.rev, state: cloud.state, hash: h };
+    writeMark({ owner: u.id, project: p, rev: cloud.rev, hash: h });
+    setLastSynced(cloud.updatedAt);
+    setLastEditor(cloud.updatedByEmail ?? "");
+  }, []);
+
+  const setActive = React.useCallback((u: User, p: string) => {
+    projectRef.current = p;
+    setProject(p);
+    localStorage.setItem(ACTIVE_KEY, JSON.stringify({ user: u.id, project: p }));
+  }, []);
+
+  // pick up ?join=<project> from an invite link
+  React.useEffect(() => {
+    const url = new URL(window.location.href);
+    const join = url.searchParams.get("join");
+    if (join) {
+      localStorage.setItem(JOIN_KEY, join);
+      url.searchParams.delete("join");
+      window.history.replaceState(null, "", url.toString());
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once on mount
+    setPendingJoin(localStorage.getItem(JOIN_KEY));
+  }, []);
 
   // auth session
   React.useEffect(() => {
@@ -80,35 +170,51 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
     const { data } = sb.auth.onAuthStateChange((_e, session) => setUser((u) => (u?.id === session?.user.id ? u : session?.user ?? null)));
     return () => data.subscription.unsubscribe();
   }, []);
+  React.useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
-  // mirror media to Supabase Storage while signed in
+  // mirror media to Supabase Storage, in the open project's folder
   React.useEffect(() => {
     if (!user) {
       setMediaMirror(null);
       return;
     }
+    const folder = () => projectRef.current ?? user.id;
     setMediaMirror({
-      upload: (m) => uploadCloudMedia(user, m),
-      download: (id) => downloadCloudMedia(user, id),
-      remove: (id) => deleteCloudMedia(user, id),
+      upload: (m) => uploadCloudMedia(folder(), m),
+      download: (id) => downloadCloudMedia(folder(), id),
+      remove: (id) => deleteCloudMedia(folder(), id),
       onError: (e) => toast.error(`A media file could not be uploaded to the cloud: ${msg(e)}`),
     });
     return () => setMediaMirror(null);
   }, [user]);
 
-  const push = React.useCallback(
-    async (u: User, s: PlannerState, withMedia = false) => {
+  /** Save this browser's copy; on a clash, merge in the other person's changes and try again. */
+  const pushNow = React.useCallback(
+    async (withMedia = false) => {
+      const u = userRef.current;
+      const p = projectRef.current;
+      if (!u || !p) return;
       setStatus("syncing");
       try {
-        if (withMedia) {
-          for (const id of referencedMediaIds(s)) {
-            const m = await getMedia(id);
-            if (m) await uploadCloudMedia(u, m);
+        if (withMedia) await uploadAllMedia(p, stateRef.current);
+        for (let attempt = 0; ; attempt++) {
+          const s = stateRef.current;
+          const base = baseRef.current?.project === p ? baseRef.current : null;
+          if (base && base.hash === hash(s)) break; // nothing new to save
+          try {
+            adopt(u, p, await saveCloudProject(p, s, base?.rev ?? null));
+            break;
+          } catch (e) {
+            if (!(e instanceof CloudConflict) || attempt >= 3) throw e;
+            const remote = await loadCloudProject(p);
+            if (!remote) throw new Error("This project is no longer shared with you.");
+            const merged = base ? merge3(base.state, stateRef.current, remote.state) : stateRef.current;
+            adopt(u, p, remote);
+            setLocal(merged);
           }
         }
-        const updatedAt = await saveCloudProject(u, s);
-        writeMark({ owner: u.id, updatedAt, hash: hash(s) });
-        setLastSynced(updatedAt);
         setStatus("synced");
         setError("");
       } catch (e) {
@@ -116,18 +222,88 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
         setError(msg(e));
       }
     },
-    []
+    [adopt, setLocal]
+  );
+
+  const openOwnProject = React.useCallback(
+    async (u: User) => {
+      let own = await loadCloudProject(u.id);
+      if (!own) own = await saveCloudProject(u.id, makePreset("garage-16"), null);
+      setActive(u, u.id);
+      adopt(u, u.id, own);
+      setLocal(own.state);
+    },
+    [adopt, setActive, setLocal]
+  );
+
+  /** Fetch the other people's latest save and fold it into this browser's copy. */
+  const pull = React.useCallback(async () => {
+    const u = userRef.current;
+    const p = projectRef.current;
+    const base = baseRef.current;
+    if (!u || !p || !base || base.project !== p) return;
+    let remote: CloudProject | null;
+    try {
+      remote = await loadCloudProject(p);
+    } catch {
+      return; // offline; try again later
+    }
+    if (projectRef.current !== p) return;
+    if (!remote) {
+      toast.error("This project is no longer shared with you. Opening your own project.");
+      await openOwnProject(u).catch((e) => toast.error(msg(e)));
+      return;
+    }
+    if (remote.rev <= base.rev) return;
+    const local = stateRef.current;
+    const next = hash(local) === base.hash ? remote.state : merge3(base.state, local, remote.state);
+    adopt(u, p, remote);
+    setLocal(next);
+    setStatus("synced");
+    if (remote.updatedBy && remote.updatedBy !== u.id) {
+      toast(`Updated with changes from ${remote.updatedByEmail || "a collaborator"}`, { id: "planner-remote-change", duration: 2500 });
+    }
+  }, [adopt, openOwnProject, setLocal]);
+
+  const refreshShared = React.useCallback(async () => {
+    if (!userRef.current) return;
+    try {
+      setShared(await sharedWithMe());
+    } catch {
+      /* sharing not set up yet */
+    }
+  }, []);
+
+  const switchTo = React.useCallback(
+    async (u: User, target: string) => {
+      if (projectRef.current === target) return;
+      await pushNow(); // keep nothing unsaved behind
+      if (target === u.id) return openOwnProject(u);
+      const remote = await loadCloudProject(target);
+      if (!remote) throw new Error(`This project hasn’t been shared with ${u.email}. Ask the owner to invite this email address.`);
+      setActive(u, target);
+      adopt(u, target, remote);
+      setLocal(remote.state);
+    },
+    [adopt, openOwnProject, pushNow, setActive, setLocal]
   );
 
   // first reconcile after sign-in / page load
   React.useEffect(() => {
     if (!user || !hydrated) return;
     let cancelled = false;
-    (async () => {
+    enqueue(async () => {
       setStatus("syncing");
-      let cloud;
+      const saved = readJSON<{ user: string; project: string }>(ACTIVE_KEY);
+      let p = saved?.user === user.id ? saved.project : user.id;
+      let cloud: CloudProject | null;
       try {
-        cloud = await loadCloudProject(user);
+        cloud = await loadCloudProject(p);
+        if (!cloud && p !== user.id) {
+          toast.error("A project that was shared with you is no longer available. Opening your own project.");
+          p = user.id;
+          cloud = await loadCloudProject(p);
+        }
       } catch (e) {
         if (!cancelled) {
           setStatus("error");
@@ -136,24 +312,24 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (cancelled) return;
+      setActive(user, p);
       const local = stateRef.current;
       const mark = readMark();
-      const localChanged = !mark || mark.owner !== user.id || mark.hash !== hash(local);
+      const sameProject = !!mark && mark.owner === user.id && (mark.project ?? user.id) === p;
+      const localChanged = !sameProject || mark!.hash !== hash(local);
       if (!cloud) {
-        await push(user, local, true);
-      } else if (mark && mark.owner === user.id && mark.updatedAt === cloud.updatedAt) {
-        if (localChanged) await push(user, local);
-        else {
-          setLastSynced(cloud.updatedAt);
-          setStatus("synced");
-        }
+        baseRef.current = null;
+        await pushNow(true);
+      } else if (sameProject && mark!.rev === cloud.rev) {
+        adopt(user, p, cloud);
+        if (localChanged) await pushNow();
+        else setStatus("synced");
       } else if (!localChanged) {
-        replace(cloud.state);
-        writeMark({ owner: user.id, updatedAt: cloud.updatedAt, hash: hash(cloud.state) });
-        setLastSynced(cloud.updatedAt);
+        adopt(user, p, cloud);
+        setLocal(cloud.state);
         setStatus("synced");
       } else {
-        const useCloud = await confirm({
+        const keepCloud = await confirm({
           title: "Which project should you keep?",
           description: (
             <div className="space-y-2">
@@ -167,28 +343,78 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
           cancelLabel: "Keep this browser’s copy",
         });
         if (cancelled) return;
-        if (useCloud) {
-          replace(cloud.state);
-          writeMark({ owner: user.id, updatedAt: cloud.updatedAt, hash: hash(cloud.state) });
-          setLastSynced(cloud.updatedAt);
+        adopt(user, p, cloud);
+        if (keepCloud) {
+          setLocal(cloud.state);
           setStatus("synced");
-        } else await push(user, local, true);
+        } else {
+          baseRef.current = { ...baseRef.current!, hash: "" }; // force a save of this browser's copy over it
+          await pushNow(true);
+        }
       }
-      if (!cancelled) setReadyFor(user.id);
-    })();
+      if (cancelled) return;
+      setReadyFor(user.id);
+
+      const join = localStorage.getItem(JOIN_KEY);
+      if (join) {
+        localStorage.removeItem(JOIN_KEY);
+        setPendingJoin(null);
+        if (join !== p) {
+          try {
+            await switchTo(user, join);
+            toast.success(`Opened “${stateRef.current.settings.name || "shared project"}”. You’re editing it together.`);
+          } catch (e) {
+            toast.error(msg(e), { duration: 10000 });
+          }
+        }
+      }
+      await refreshShared();
+    });
     return () => {
       cancelled = true;
     };
-  }, [user, hydrated, replace, confirm, push]);
+  }, [user, hydrated, confirm, enqueue, adopt, pushNow, setActive, setLocal, switchTo, refreshShared]);
 
   // autosave to the cloud after edits
   React.useEffect(() => {
     if (!user || !ready) return;
-    const mark = readMark();
-    if (mark && mark.owner === user.id && mark.hash === hash(state)) return;
-    const t = window.setTimeout(() => push(user, state), 1500);
+    const base = baseRef.current;
+    if (base && base.project === projectRef.current && base.hash === hash(state)) return;
+    const t = window.setTimeout(() => enqueue(() => pushNow()), 1500);
     return () => window.clearTimeout(t);
-  }, [state, user, ready, push]);
+  }, [state, user, ready, enqueue, pushNow]);
+
+  // live updates: realtime, plus a light poll and a check when the tab comes back
+  React.useEffect(() => {
+    if (!user || !ready || !project) return;
+    const check = (rev?: number) => {
+      const base = baseRef.current;
+      if (rev != null && base && base.project === project && rev <= base.rev) return;
+      enqueue(pull);
+    };
+    const stop = watchCloudProject(project, (rev) => check(rev));
+    const poll = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      cloudRevision(project)
+        .then((rev) => (rev == null ? check() : check(rev)))
+        .catch(() => {});
+    }, POLL_MS);
+    const onVisible = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      stop();
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [user, ready, project, enqueue, pull]);
+
+  const requireUser = () => {
+    const u = userRef.current;
+    if (!u) throw new Error("Sign in first.");
+    return u;
+  };
 
   const value: CloudCtx = {
     configured: cloudConfigured,
@@ -196,17 +422,43 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
     status,
     error,
     lastSynced,
+    lastEditor,
+    project,
+    isOwnProject: !!user && project === user.id,
+    shared,
+    pendingJoin,
     sendCode: sendSignInCode,
     verifyCode: verifySignInCode,
     signOut: async () => {
+      await enqueue(() => pushNow());
       await signOut();
       setUser(null);
       setStatus("off");
       setReadyFor(null);
+      setProject(null);
+      setShared([]);
+      projectRef.current = null;
+      baseRef.current = null;
     },
     syncNow: async () => {
-      if (user) await push(user, stateRef.current, true);
+      await enqueue(async () => {
+        if (baseRef.current) baseRef.current = { ...baseRef.current, hash: "" };
+        await pushNow(true);
+        await pull();
+      });
     },
+    refreshShared,
+    openProject: (target) => enqueue(() => switchTo(requireUser(), target)),
+    listMembers: () => listMembers(requireUser().id),
+    invite: (email) => addMember(requireUser().id, email),
+    removeMember: (email) => removeMember(requireUser().id, email),
+    leave: async (target) => {
+      const u = requireUser();
+      await removeMember(target, (u.email ?? "").toLowerCase());
+      if (projectRef.current === target) await enqueue(() => openOwnProject(u));
+      await refreshShared();
+    },
+    inviteLink: () => `${window.location.origin}/planner?join=${userRef.current?.id ?? ""}`,
   };
   return <CloudContext.Provider value={value}>{children}</CloudContext.Provider>;
 }
