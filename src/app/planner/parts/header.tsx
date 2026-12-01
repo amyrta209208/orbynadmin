@@ -32,7 +32,7 @@ import { PRESETS, makePreset } from "@/lib/planner/presets";
 import type { PresetId } from "@/lib/planner/types";
 import { NumInput, inputCls, selectCls } from "./shared";
 import { cn } from "@/lib/utils";
-import { CloudButton } from "./cloud-dialog";
+import { CloudButton, ShareButton } from "./cloud-dialog";
 
 export function PlannerHeader({ metrics, onResources, onVisualPdf }: { metrics: Metrics; onResources: () => void; onVisualPdf: () => void }) {
   const { state, update, replace, saveStatus, saveError } = usePlanner();
@@ -150,6 +150,7 @@ export function PlannerHeader({ metrics, onResources, onVisualPdf }: { metrics: 
         <div className="flex flex-wrap items-center justify-center gap-2 lg:justify-end">
           <SaveBadge status={saveStatus} error={saveError} />
           <CloudButton />
+          <ShareButton />
           <Button variant="outline" onClick={onResources}>
             <IconBooks /> Resources
           </Button>

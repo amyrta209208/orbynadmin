@@ -14,6 +14,7 @@ const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const TABLE = "planner_projects";
 const BUCKET = "planner-media";
+const MEMBERS = "planner_members";
 
 let client: SupabaseClient | null = null;
 export const cloudConfigured = Boolean(URL_ && KEY);
@@ -49,30 +50,106 @@ export async function signOut() {
   await supabase()?.auth.signOut();
 }
 
-export type CloudProject = { state: PlannerState; updatedAt: string };
+export type CloudProject = { state: PlannerState; rev: number; updatedAt: string; updatedBy: string | null; updatedByEmail: string | null };
+const COLS = "state, rev, updated_at, updated_by, updated_by_email";
+type Row = { state: unknown; rev: number; updated_at: string; updated_by: string | null; updated_by_email: string | null };
+const toProject = (r: Row): CloudProject => ({
+  state: migrate(r.state).state,
+  rev: Number(r.rev),
+  updatedAt: r.updated_at,
+  updatedBy: r.updated_by,
+  updatedByEmail: r.updated_by_email,
+});
 
-export async function loadCloudProject(user: User): Promise<CloudProject | null> {
-  const { data, error } = await supabase()!.from(TABLE).select("state, updated_at").eq("owner", user.id).maybeSingle();
+/** A project is identified by its owner's user id. Returns null if it doesn't exist or isn't shared with you. */
+export async function loadCloudProject(project: string): Promise<CloudProject | null> {
+  const { data, error } = await supabase()!.from(TABLE).select(COLS).eq("owner", project).maybeSingle();
   if (error) throw error;
-  if (!data) return null;
-  return { state: migrate(data.state).state, updatedAt: data.updated_at as string };
+  return data ? toProject(data as Row) : null;
 }
 
-export async function saveCloudProject(user: User, state: PlannerState): Promise<string> {
-  const updated_at = new Date().toISOString();
-  const { error } = await supabase()!
-    .from(TABLE)
-    .upsert({ owner: user.id, name: state.settings.name, state, schema_version: SCHEMA_VERSION, updated_at }, { onConflict: "owner" });
+/** Cheap check for the latest revision (null when gone or no longer shared). */
+export async function cloudRevision(project: string): Promise<number | null> {
+  const { data, error } = await supabase()!.from(TABLE).select("rev").eq("owner", project).maybeSingle();
   if (error) throw error;
-  return updated_at;
+  return data ? Number(data.rev) : null;
 }
 
-// ---------- media in Supabase Storage ----------
-const path = (user: User, id: string) => `${user.id}/${id}`;
+export class CloudConflict extends Error {
+  constructor() {
+    super("Someone else saved this project first.");
+  }
+}
 
-export async function uploadCloudMedia(user: User, m: MediaRecord) {
+/**
+ * Save the project. With baseRev, only succeeds if nobody else saved in between
+ * (throws CloudConflict otherwise). Without it, creates or overwrites your own project.
+ */
+export async function saveCloudProject(project: string, state: PlannerState, baseRev: number | null): Promise<CloudProject> {
+  const sb = supabase()!;
+  const body = { name: state.settings.name, state, schema_version: SCHEMA_VERSION };
+  if (baseRev == null) {
+    const { data, error } = await sb.from(TABLE).upsert({ owner: project, ...body }, { onConflict: "owner" }).select(COLS).single();
+    if (error) throw error;
+    return { ...toProject(data as Row), state };
+  }
+  const { data, error } = await sb.from(TABLE).update(body).eq("owner", project).eq("rev", baseRev).select(COLS);
+  if (error) throw error;
+  if (!data || data.length === 0) throw new CloudConflict();
+  return { ...toProject(data[0] as Row), state };
+}
+
+/** Call fn whenever the project's row changes (Supabase Realtime). Returns an unsubscribe function. */
+export function watchCloudProject(project: string, fn: (rev: number) => void): () => void {
+  const sb = supabase()!;
+  const channel = sb
+    .channel(`planner-project-${project}`)
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: TABLE, filter: `owner=eq.${project}` }, (p) =>
+      fn(Number((p.new as { rev?: number }).rev ?? 0))
+    )
+    .subscribe();
+  return () => {
+    sb.removeChannel(channel);
+  };
+}
+
+// ---------- sharing ----------
+export type Member = { email: string; createdAt: string };
+export type SharedProject = { owner: string; name: string; ownerEmail: string; updatedAt: string };
+
+export async function listMembers(project: string): Promise<Member[]> {
+  const { data, error } = await supabase()!.from(MEMBERS).select("email, created_at").eq("project_owner", project).order("created_at");
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ email: r.email as string, createdAt: r.created_at as string }));
+}
+
+export async function addMember(project: string, email: string) {
+  const { error } = await supabase()!.from(MEMBERS).insert({ project_owner: project, email: email.trim().toLowerCase() });
+  if (error && error.code !== "23505") throw error; // 23505: already invited
+}
+
+export async function removeMember(project: string, email: string) {
+  const { error } = await supabase()!.from(MEMBERS).delete().eq("project_owner", project).eq("email", email);
+  if (error) throw error;
+}
+
+export async function sharedWithMe(): Promise<SharedProject[]> {
+  const { data, error } = await supabase()!.rpc("planner_shared_with_me");
+  if (error) throw error;
+  return ((data ?? []) as { owner: string; name: string; owner_email: string; updated_at: string }[]).map((r) => ({
+    owner: r.owner,
+    name: r.name,
+    ownerEmail: r.owner_email,
+    updatedAt: r.updated_at,
+  }));
+}
+
+// ---------- media in Supabase Storage (stored under the project owner's folder) ----------
+const path = (project: string, id: string) => `${project}/${id}`;
+
+export async function uploadCloudMedia(project: string, m: MediaRecord) {
   const blob = await (await fetch(m.dataUrl)).blob();
-  const { error } = await supabase()!.storage.from(BUCKET).upload(path(user, m.id), blob, {
+  const { error } = await supabase()!.storage.from(BUCKET).upload(path(project, m.id), blob, {
     upsert: true,
     contentType: m.type || "application/octet-stream",
     metadata: { name: m.name },
@@ -80,12 +157,12 @@ export async function uploadCloudMedia(user: User, m: MediaRecord) {
   if (error) throw error;
 }
 
-export async function downloadCloudMedia(user: User, id: string): Promise<MediaRecord | null> {
-  const { data, error } = await supabase()!.storage.from(BUCKET).download(path(user, id));
+export async function downloadCloudMedia(project: string, id: string): Promise<MediaRecord | null> {
+  const { data, error } = await supabase()!.storage.from(BUCKET).download(path(project, id));
   if (error || !data) return null;
   return { id, name: id, type: data.type || "application/octet-stream", dataUrl: await readFileAsDataURL(data) };
 }
 
-export async function deleteCloudMedia(user: User, id: string) {
-  await supabase()!.storage.from(BUCKET).remove([path(user, id)]);
+export async function deleteCloudMedia(project: string, id: string) {
+  await supabase()!.storage.from(BUCKET).remove([path(project, id)]);
 }
