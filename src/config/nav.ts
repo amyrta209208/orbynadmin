@@ -50,6 +50,7 @@ import {
   IconTruckDelivery,
   IconBriefcase,
   IconBuildingSkyscraper,
+  IconTimelineEvent,
   type Icon,
 } from "@tabler/icons-react";
 
@@ -150,6 +151,7 @@ export const navGroups: NavGroup[] = [
   {
     label: "Workspace",
     items: [
+      { title: "Project Planner", url: "/planner", icon: IconTimelineEvent, badge: "New" },
       { title: "Projects", url: "/projects", icon: IconFolders, badge: "6" },
       { title: "Team", url: "/team", icon: IconUsersGroup },
       { title: "Roles & Permissions", url: "/roles", icon: IconShieldLock },
