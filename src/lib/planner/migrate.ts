@@ -174,6 +174,17 @@ function fromLegacy(d: any): { state: PlannerState; notes: string[] } {
   const order: string[] = Array.isArray(d?.order) ? d.order : [];
   const pos = new Map(order.map((id, i) => [id, i]));
   rawTasks.sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9) || n(a.num) - n(b.num));
+  // The old planner kept progress on "Not Started" tasks. Here Not Started always means 0%, so a task
+  // that already has progress is imported as In Progress to keep its percentage and the overall progress.
+  const restarted: string[] = [];
+  rawTasks.forEach((t, i) => {
+    if (t?.status === "Not Started" && n(t?.progress) > 0) {
+      rawTasks[i] = { ...t, status: "In Progress" };
+      restarted.push(`${str(t.title) || "Untitled"} (${Math.round(n(t.progress))}%)`);
+    }
+  });
+  if (restarted.length)
+    notes.push(`${restarted.length} task(s) were marked Not Started but had progress, so they are now In Progress to keep it: ${restarted.join(", ")}.`);
   const taskIds = new Set(rawTasks.map((t) => str(t.id)));
   const nodes: any[] = [];
   (Array.isArray(d?.structureNodes) ? d.structureNodes : []).forEach((x: any) => {
