@@ -62,6 +62,18 @@ Everything is MIT licensed. No pro tier, no locked components.
 
 ![Dark mode](docs/screenshots/orbynadmin-dark-mode.png)
 
+## Project Planner
+
+Open **Workspace → Project Planner** (`/planner`). It is a local-first planning tool that needs no account or server:
+
+- **Dashboard:** progress, health (Healthy / Needs Attention / At Risk), task, hour, cost and budget metrics, Project Alerts and a collapsible Project Analysis.
+- **Tasks:** at-a-glance cards with status, priority, due state and progress; details for hours, dates, dependencies (cycle-safe, by stable id) and notes; search, filter, sort, drag-and-drop or Move up/down.
+- **Timeline:** Gantt chart with dependency arrows, today and deadline markers, weekend handling, proposed dates for unscheduled tasks, zoom and JSON schedule import.
+- **Project Structure:** free-form WBS canvas with task-linked boxes, categories, nested side jobs, labelled connections, 7 shapes, 24 colours, notes, images, multi-select, arrange/fit and undo/redo.
+- **Risk Analysis**, **Costing Account**, **Reporting** (rich-text chapters with images, audio and video, Word export) and a **Resources** drawer.
+- **Data:** autosaves to localStorage with media in IndexedDB. Backups and the shareable HTML include every media file. Older planner backups and shared HTML files can be restored.
+- **Exports:** Visual PDF (structure, timeline, risks and chapters) and a reporting-only PDF, both through the browser’s Print → Save as PDF.
+
 ## Getting started
 
 ```bash
