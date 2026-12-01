@@ -117,6 +117,7 @@ grant execute on function public.planner_can_access_folder(text) to authenticate
 grant execute on function public.planner_shared_with_me() to authenticated;
 
 drop policy if exists "Owners see members" on public.planner_members;
+drop policy if exists "Owners and members see membership" on public.planner_members;
 create policy "Owners and members see membership" on public.planner_members
   for select to authenticated
   using (project_owner = auth.uid() or email = public.planner_my_email());
