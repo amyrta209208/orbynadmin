@@ -37,6 +37,8 @@ import { Panel, ZoomControls, selectCls } from "./shared";
 
 const ROOT_W = 260;
 const SNAP = 4;
+const MIN_ZOOM = 0.15;
+const MAX_ZOOM = 2;
 type Box = { x: number; y: number; w: number; h: number };
 
 // ---------------------------------------------------------------------------
@@ -99,6 +101,7 @@ export function nodeTitle(state: PlannerState, n: WbsNode) {
 export function WbsCanvas(props: CanvasProps) {
   const { state, readOnly, selection, connectFrom, connecting } = props;
   const wbs = state.wbs;
+  const size = canvasSize(wbs);
   const [sizes, setSizes] = React.useState<Record<string, { w: number; h: number }>>({});
   const observer = React.useRef<ResizeObserver | null>(null);
   const elements = React.useRef(new Map<string, HTMLElement>());
@@ -154,21 +157,7 @@ export function WbsCanvas(props: CanvasProps) {
     const a = box(parentId);
     const b = box(n.id);
     if (!a || !b) continue;
-    let d: string;
-    const ax = a.x + a.w / 2;
-    if (n.kind === "side" && b.y > a.y + a.h && b.x >= a.x - 10 && b.x <= a.x + a.w) {
-      // tree-style: down the parent's left side, then into the child's left edge
-      const sx = Math.min(a.x + 16, b.x - 8);
-      d = `M${sx} ${a.y + a.h} V${b.y + b.h / 2} H${b.x}`;
-    } else if (b.y > a.y + a.h + 8) {
-      const my = a.y + a.h + Math.max(12, (b.y - (a.y + a.h)) / 2);
-      d = `M${ax} ${a.y + a.h} V${my} H${b.x + b.w / 2} V${b.y}`;
-    } else {
-      const from = { x: ax, y: a.y + a.h / 2 };
-      const to = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-      d = `M${from.x} ${from.y} L${to.x} ${to.y}`;
-    }
-    tree.push({ id: n.id, d });
+    tree.push({ id: n.id, d: connector(a, b) });
   }
 
   const links = wbs.links
@@ -273,22 +262,22 @@ export function WbsCanvas(props: CanvasProps) {
     <div
       className="relative"
       style={{
-        width: wbs.width,
-        height: wbs.height,
+        width: size.width,
+        height: size.height,
         backgroundImage: "radial-gradient(color-mix(in oklch, var(--foreground) 14%, transparent) 1px, transparent 1px)",
         backgroundSize: "24px 24px",
       }}
       onPointerDown={readOnly ? undefined : props.onBackgroundPointerDown}
       data-wbs-canvas
     >
-      <svg className="pointer-events-none absolute inset-0" width={wbs.width} height={wbs.height} aria-hidden>
+      <svg className="pointer-events-none absolute inset-0" width={size.width} height={size.height} aria-hidden>
         <defs>
           <marker id="wbs-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
             <path d="M0 0 L8 4 L0 8z" fill="#6366f1" />
           </marker>
         </defs>
         {tree.map((t) => (
-          <path key={t.id} d={t.d} fill="none" stroke="color-mix(in oklch, var(--foreground) 35%, transparent)" strokeWidth={1.5} />
+          <path key={t.id} d={t.d} fill="none" stroke="#a3acbd" strokeWidth={2} strokeLinecap="round" />
         ))}
         {links.map(({ l, p1, p2 }) => (
           <g key={l.id}>
@@ -322,6 +311,36 @@ export function WbsCanvas(props: CanvasProps) {
       {props.band && <div className="pointer-events-none absolute border border-primary/60 bg-primary/10" style={{ left: props.band.x, top: props.band.y, width: props.band.w, height: props.band.h }} />}
     </div>
   );
+}
+
+/** A smooth curve from parent to child, like the original planner: bottom-centre to top-centre when the
+ * child is below, top to bottom when it is above, and side to side when the boxes overlap vertically. */
+/** The canvas always grows to hold every box, so boxes and lines placed past the saved size are not cut off. */
+export function canvasSize(wbs: Wbs) {
+  const xs = wbs.nodes.map((n) => n.x).concat(wbs.root.visible ? [wbs.root.x] : []);
+  const ys = wbs.nodes.map((n) => n.y).concat(wbs.root.visible ? [wbs.root.y] : []);
+  return {
+    width: Math.max(wbs.width, xs.length ? Math.max(...xs) + 520 : 0),
+    height: Math.max(wbs.height, ys.length ? Math.max(...ys) + 360 : 0),
+  };
+}
+
+function connector(a: Box, b: Box) {
+  const acx = a.x + a.w / 2;
+  const bcx = b.x + b.w / 2;
+  if (b.y >= a.y + a.h + 4) {
+    const y1 = a.y + a.h, y2 = b.y, my = (y1 + y2) / 2;
+    return `M${acx} ${y1} C${acx} ${my} ${bcx} ${my} ${bcx} ${y2}`;
+  }
+  if (b.y + b.h <= a.y - 4) {
+    const y1 = a.y, y2 = b.y + b.h, my = (y1 + y2) / 2;
+    return `M${acx} ${y1} C${acx} ${my} ${bcx} ${my} ${bcx} ${y2}`;
+  }
+  const right = bcx >= acx;
+  const x1 = right ? a.x + a.w : a.x;
+  const x2 = right ? b.x : b.x + b.w;
+  const y1 = a.y + a.h / 2, y2 = b.y + b.h / 2, mx = (x1 + x2) / 2;
+  return `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
 }
 
 function edgePoint(a: Box, b: Box) {
@@ -411,6 +430,7 @@ export function StructurePanel() {
   const bandRef = React.useRef<{ x0: number; y0: number; add: boolean } | null>(null);
   const prevZoom = React.useRef(wbs.zoom);
   const zoom = wbs.zoom;
+  const canvas = canvasSize(wbs);
 
   const setWbs = (fn: (w: Wbs) => Wbs, record = true) =>
     update((s) => {
@@ -677,12 +697,42 @@ export function StructurePanel() {
     const v = viewport.current;
     if (!v) return;
     const b = contentBounds();
-    // keep a usable editing scale: never below 45%
-    const z = Math.max(0.45, Math.min(1.2, Math.min((v.clientWidth - 48) / b.w, (v.clientHeight - 48) / b.h)));
+        const z = Math.max(MIN_ZOOM, Math.min(1.2, Math.min((v.clientWidth - 48) / b.w, (v.clientHeight - 48) / b.h)));
     const r = Math.round(z * 100) / 100;
     setWbs((w) => ({ ...w, zoom: r }), false);
     requestAnimationFrame(() => center(r));
   };
+
+  /** Zooms around a point in the viewport (default: its centre) so the content under it stays put. */
+  const zoomTo = (z: number, at?: { x: number; y: number }) => {
+    const v = viewport.current;
+    const next = Math.round(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z)) * 100) / 100;
+    if (!v || next === zoom) return;
+    const px = at?.x ?? v.clientWidth / 2;
+    const py = at?.y ?? v.clientHeight / 2;
+    const cx = (v.scrollLeft + px) / zoom;
+    const cy = (v.scrollTop + py) / zoom;
+    setWbs((w) => ({ ...w, zoom: next }), false);
+    requestAnimationFrame(() => v.scrollTo({ left: cx * next - px, top: cy * next - py }));
+  };
+  const zoomRef = React.useRef(zoomTo);
+  React.useEffect(() => {
+    zoomRef.current = zoomTo;
+  });
+  // Ctrl/⌘ + wheel or a trackpad pinch zooms the canvas instead of the whole page.
+  React.useEffect(() => {
+    const v = viewport.current;
+    if (!v) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey || e.altKey)) return;
+      e.preventDefault();
+      const r = v.getBoundingClientRect();
+      const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.002));
+      zoomRef.current(Number(v.dataset.zoom) * factor, { x: e.clientX - r.left, y: e.clientY - r.top });
+    };
+    v.addEventListener("wheel", onWheel, { passive: false });
+    return () => v.removeEventListener("wheel", onWheel);
+  }, []);
 
   const doArrange = () => {
     const boxes = nodeBoxes();
@@ -770,7 +820,7 @@ export function StructurePanel() {
             <Button size="icon-sm" variant="ghost" onClick={redo} disabled={!future.current.length} aria-label="Redo (Ctrl+Y)" title="Redo (Ctrl+Y)">
               <IconArrowForwardUp />
             </Button>
-            <ZoomControls zoom={zoom} min={0.3} max={2} onZoom={(z) => setWbs((w) => ({ ...w, zoom: z }), false)} />
+            <ZoomControls zoom={zoom} min={MIN_ZOOM} max={MAX_ZOOM} onZoom={(z) => zoomTo(z)} />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="sm" variant="ghost">
@@ -813,13 +863,14 @@ export function StructurePanel() {
 
           <div
             ref={viewport}
+            data-zoom={zoom}
             className={cn("relative overflow-auto bg-muted/30", fs ? "min-h-0 flex-1" : "h-[640px]")}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
           >
-            <div style={{ width: wbs.width * zoom, height: wbs.height * zoom }}>
-              <div style={{ transform: `scale(${zoom})`, transformOrigin: "0 0", width: wbs.width, height: wbs.height }}>
+            <div style={{ width: canvas.width * zoom, height: canvas.height * zoom }}>
+              <div style={{ transform: `scale(${zoom})`, transformOrigin: "0 0", width: canvas.width, height: canvas.height }}>
                 <WbsCanvas
                   state={state}
                   selection={sel}

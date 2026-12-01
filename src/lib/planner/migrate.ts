@@ -129,7 +129,7 @@ export function normalize(s: any): PlannerState {
       })),
       width: Math.max(1200, n(s?.wbs?.width, 1600)),
       height: Math.max(700, n(s?.wbs?.height, 900)),
-      zoom: Math.max(0.3, Math.min(2, n(s?.wbs?.zoom, 1))),
+      zoom: Math.max(0.15, Math.min(2, n(s?.wbs?.zoom, 1))),
     },
     risks: (Array.isArray(s?.risks) ? s.risks : []).map((r: any) => ({
       id: str(r?.id) || uid("risk"),
