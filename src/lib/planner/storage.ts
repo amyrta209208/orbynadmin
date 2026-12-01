@@ -48,9 +48,35 @@ function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T
   );
 }
 
-export const putMedia = (m: MediaRecord) => tx("readwrite", (s) => s.put(m));
-export const getMedia = (id: string) => tx<MediaRecord | undefined>("readonly", (s) => s.get(id));
-export const deleteMedia = (id: string) => tx("readwrite", (s) => s.delete(id));
+/** Optional mirror (Supabase Storage) so media follows the signed-in user across devices. */
+export type MediaMirror = {
+  upload: (m: MediaRecord) => Promise<void>;
+  download: (id: string) => Promise<MediaRecord | null>;
+  remove: (id: string) => Promise<void>;
+  onError: (e: unknown) => void;
+};
+let mirror: MediaMirror | null = null;
+export const setMediaMirror = (m: MediaMirror | null) => {
+  mirror = m;
+};
+
+const putLocal = (m: MediaRecord) => tx("readwrite", (s) => s.put(m));
+export const putMedia = async (m: MediaRecord) => {
+  await putLocal(m);
+  mirror?.upload(m).catch((e) => mirror?.onError(e));
+};
+export const getMedia = async (id: string): Promise<MediaRecord | undefined> => {
+  const local = await tx<MediaRecord | undefined>("readonly", (s) => s.get(id)).catch(() => undefined);
+  if (local || !mirror) return local;
+  const remote = await mirror.download(id).catch(() => null);
+  if (remote) await putLocal(remote).catch(() => {});
+  return remote ?? undefined;
+};
+export const deleteMedia = async (id: string) => {
+  await tx("readwrite", (s) => s.delete(id));
+  mirror?.remove(id).catch(() => {});
+};
+export const hasLocalMedia = (id: string) => tx<MediaRecord | undefined>("readonly", (s) => s.get(id)).then(Boolean, () => false);
 export const allMedia = () => tx<MediaRecord[]>("readonly", (s) => s.getAll());
 export const clearMedia = () => tx("readwrite", (s) => s.clear());
 

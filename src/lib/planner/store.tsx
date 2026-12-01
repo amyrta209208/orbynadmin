@@ -4,6 +4,7 @@ import * as React from "react";
 import type { PlannerState } from "./types";
 import { loadState, saveState } from "./storage";
 import { makePreset } from "./presets";
+import { CloudProvider } from "./cloud-sync";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -72,7 +73,9 @@ export function PlannerProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <PlannerContext.Provider value={{ state, update, replace, saveStatus, saveError, hydrated }}>
-      <ConfirmProvider>{children}</ConfirmProvider>
+      <ConfirmProvider>
+        <CloudProvider>{children}</CloudProvider>
+      </ConfirmProvider>
     </PlannerContext.Provider>
   );
 }
@@ -84,7 +87,7 @@ export function usePlanner() {
 }
 
 // ---------- confirmation dialog ----------
-type ConfirmOpts = { title: string; description?: React.ReactNode; confirmLabel?: string; destructive?: boolean };
+type ConfirmOpts = { title: string; description?: React.ReactNode; confirmLabel?: string; cancelLabel?: string; destructive?: boolean };
 const ConfirmContext = React.createContext<(o: ConfirmOpts) => Promise<boolean>>(async () => false);
 
 function ConfirmProvider({ children }: { children: React.ReactNode }) {
@@ -113,7 +116,7 @@ function ConfirmProvider({ children }: { children: React.ReactNode }) {
             {opts?.description && <AlertDialogDescription asChild><div>{opts.description}</div></AlertDialogDescription>}
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => close(false)}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel onClick={() => close(false)}>{opts?.cancelLabel ?? "Cancel"}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => close(true)}
               className={opts?.destructive ? "bg-destructive text-white hover:bg-destructive/90" : undefined}

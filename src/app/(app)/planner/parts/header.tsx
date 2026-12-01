@@ -34,6 +34,7 @@ import { PRESETS, makePreset } from "@/lib/planner/presets";
 import type { PresetId } from "@/lib/planner/types";
 import { Field, NumInput, inputCls, selectCls } from "./shared";
 import { cn } from "@/lib/utils";
+import { CloudButton } from "./cloud-dialog";
 
 export function PlannerHeader({ metrics, onResources, onVisualPdf }: { metrics: Metrics; onResources: () => void; onVisualPdf: () => void }) {
   const { state, update, replace, saveStatus, saveError } = usePlanner();
@@ -151,6 +152,7 @@ export function PlannerHeader({ metrics, onResources, onVisualPdf }: { metrics: 
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SaveBadge status={saveStatus} error={saveError} />
+          <CloudButton />
           <Button variant="outline" onClick={() => setSettingsOpen(true)}>
             <IconSettings /> Settings
           </Button>
@@ -226,7 +228,7 @@ export function PlannerHeader({ metrics, onResources, onVisualPdf }: { metrics: 
 
 function SaveBadge({ status, error }: { status: "saved" | "saving" | "error"; error: string }) {
   const map = {
-    saved: { icon: IconCloudCheck, text: "Saved", cls: "text-emerald-600 dark:text-emerald-400" },
+    saved: { icon: IconCloudCheck, text: "Saved in browser", cls: "text-emerald-600 dark:text-emerald-400" },
     saving: { icon: IconCloudUpload, text: "Saving…", cls: "text-muted-foreground" },
     error: { icon: IconCloudX, text: "Save unavailable", cls: "text-rose-600" },
   }[status];
