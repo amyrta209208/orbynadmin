@@ -1,17 +1,14 @@
-import { IconMapPinQuestion, IconLifebuoy } from "@tabler/icons-react";
-
-import { ErrorState } from "@/components/error-state";
+import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <ErrorState
-      code="404"
-      title="Page not found"
-      description="The page you're looking for doesn't exist or may have been moved. Check the address, or head back to your dashboard to keep going."
-      icon={IconMapPinQuestion}
-      secondaryHref="/help"
-      secondaryLabel="Contact support"
-      secondaryIcon={IconLifebuoy}
-    />
+    <main className="flex min-h-svh flex-col items-center justify-center gap-3 p-6 text-center">
+      <p className="text-sm text-muted-foreground">404</p>
+      <h1 className="text-2xl font-semibold">Page not found</h1>
+      <p className="text-sm text-muted-foreground">This address doesn’t exist.</p>
+      <Link href="/planner" className="mt-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
+        Open the Project Planner
+      </Link>
+    </main>
   );
 }
