@@ -72,6 +72,7 @@ Open **Workspace → Project Planner** (`/planner`). It is a local-first plannin
 - **Project Structure:** free-form WBS canvas with task-linked boxes, categories, nested side jobs, labelled connections, 7 shapes, 24 colours, notes, images, multi-select, arrange/fit and undo/redo.
 - **Risk Analysis**, **Costing Account**, **Reporting** (rich-text chapters with images, audio and video, Word export) and a **Resources** drawer.
 - **Data:** autosaves to localStorage with media in IndexedDB. Backups and the shareable HTML include every media file. Older planner backups and shared HTML files can be restored.
+- **Cloud saving (optional, Supabase):** sign in with an email link or code to save the project and its media to your Supabase account and open it on any device. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (see `.env.example`) and run `supabase/migrations/20261201000000_project_planner.sql` once.
 - **Exports:** Visual PDF (structure, timeline, risks and chapters) and a reporting-only PDF, both through the browser’s Print → Save as PDF.
 
 ## Getting started
