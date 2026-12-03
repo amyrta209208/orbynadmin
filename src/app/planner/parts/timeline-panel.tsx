@@ -65,7 +65,7 @@ export function Gantt({ state, zoom, selected, onSelect, full }: { state: Planne
   const min = Math.min(today, ...items.map((s) => s.start), parseDate(settings.start) ?? today) - 2 * DAY;
   const max = Math.max(today, ...items.map((s) => s.finish), deadline ?? 0) + 5 * DAY;
   const days = daysBetween(min, max) + 1;
-  const dw = Math.max(8, 30 * zoom);
+  const dw = Math.max(16, 52 * zoom); // same day width as the original planner
   const width = days * dw;
   const x = (t: number) => daysBetween(min, t) * dw;
   const rowOf = new Map(tasks.map((t, i) => [t.id, i]));
@@ -148,16 +148,16 @@ export function Gantt({ state, zoom, selected, onSelect, full }: { state: Planne
             <div key={t.id} className={cn("absolute inset-x-0 border-b border-border/50", selected === t.id && "bg-primary/5")} style={{ top: i * ROW, height: ROW }} />
           ))}
           {/* today + deadline */}
-          <div className="absolute inset-y-0 z-10 w-px bg-rose-500" style={{ left: x(today) + dw / 2 }}>
+          <div className="absolute inset-y-0 z-[6] w-px bg-rose-500" style={{ left: x(today) + dw / 2 }}>
             <span className="absolute top-1 left-1 rounded bg-rose-500 px-1 text-[10px] font-medium text-white">Today</span>
           </div>
           {deadline !== null && (
-            <div className="absolute inset-y-0 z-10 w-px border-l border-dashed border-foreground/50" style={{ left: x(deadline) + dw }}>
+            <div className="absolute inset-y-0 z-[6] w-px border-l border-dashed border-foreground/50" style={{ left: x(deadline) + dw }}>
               <span className="absolute bottom-1 left-1 rounded bg-foreground px-1 text-[10px] font-medium text-background">Deadline</span>
             </div>
           )}
           {/* dependency arrows */}
-          <svg className="pointer-events-none absolute inset-0 z-10" width={width} height={height}>
+          <svg className="pointer-events-none absolute inset-0 z-[6]" width={width} height={height}>
             <defs>
               <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
                 <path d="M0 0 L8 4 L0 8z" className="fill-muted-foreground" />
@@ -172,11 +172,18 @@ export function Gantt({ state, zoom, selected, onSelect, full }: { state: Planne
               const y1 = pr * ROW + ROW / 2;
               const x2 = x(s.start);
               const y2 = i * ROW + ROW / 2;
-              const mid = Math.max(x1 + 8, Math.min(x2 - 8, x1 + 12));
+              // Leave the predecessor's end, then enter the task from its start. When the task starts
+              // right after (or before) the predecessor ends, detour between the rows instead of
+              // doubling back through the bars.
+              const out = x1 + 8;
+              const d =
+                x2 - 10 >= out
+                  ? `M${x1} ${y1} H${out} V${y2} H${x2 - 1}`
+                  : `M${x1} ${y1} H${out} V${y2 + (y2 > y1 ? -ROW / 2 : ROW / 2)} H${x2 - 10} V${y2} H${x2 - 1}`;
               return (
                 <path
                   key={t.id}
-                  d={`M${x1} ${y1} H${mid} V${y2} H${x2 - 1}`}
+                  d={d}
                   fill="none"
                   className="stroke-muted-foreground"
                   strokeWidth={1.3}
@@ -197,17 +204,29 @@ export function Gantt({ state, zoom, selected, onSelect, full }: { state: Planne
                 : t.status === "Blocked" || t.priority === "Critical"
                   ? "bg-rose-500/20 border-rose-500 [--fill:var(--color-rose-500)]"
                   : "bg-primary/15 border-primary/70 [--fill:var(--primary)]";
+            // Like the original planner: hours spent / estimated on every bar; outside the bar when it's too short.
+            const label = `${fmtNum(t.actual)}h / ${fmtNum(t.est)}h`;
+            const fits = w >= label.length * 6.2 + 14;
             return (
-              <div
-                key={t.id}
-                onClick={() => onSelect?.(t.id)}
-                className={cn("absolute z-[5] overflow-hidden rounded-md border", tone, s.auto && !t.start && !t.due && "border-dashed")}
-                style={{ left, width: w, top: i * ROW + 9, height: ROW - 18 }}
-                title={`${t.title || "Untitled"} · ${fmtDate(s.start)} → ${fmtDate(s.finish)} · ${fmtH(t.est)} · ${prog}%`}
-              >
-                <div className="h-full opacity-35" style={{ width: `${prog}%`, background: "var(--fill)" }} />
-                {w > 70 && <span className="absolute inset-y-0 left-2 flex items-center truncate text-[11px] font-medium" style={{ right: 4 }}>{t.title}</span>}
-              </div>
+              <React.Fragment key={t.id}>
+                <div
+                  onClick={() => onSelect?.(t.id)}
+                  className={cn("absolute z-[5] overflow-hidden rounded-md border", tone, s.auto && !t.start && !t.due && "border-dashed")}
+                  style={{ left, width: w, top: i * ROW + 9, height: ROW - 18 }}
+                  title={`${t.title || "Untitled"} · ${fmtDate(s.start)} → ${fmtDate(s.finish)} · ${fmtH(t.actual)} / ${fmtH(t.est)} · ${prog}%`}
+                >
+                  <div className="h-full opacity-35" style={{ width: `${prog}%`, background: "var(--fill)" }} />
+                  {fits && <span className="absolute inset-y-0 left-2 flex items-center truncate text-[11px] font-medium tabular-nums" style={{ right: 4 }}>{label}</span>}
+                </div>
+                {!fits && (
+                  <span
+                    className="pointer-events-none absolute z-[5] flex items-center text-[11px] font-medium whitespace-nowrap text-muted-foreground tabular-nums"
+                    style={{ left: left + w + 6, top: i * ROW, height: ROW }}
+                  >
+                    {label}
+                  </span>
+                )}
+              </React.Fragment>
             );
           })}
         </div>
@@ -216,6 +235,7 @@ export function Gantt({ state, zoom, selected, onSelect, full }: { state: Planne
   );
 }
 
+const fmtNum = (n: number) => String(Math.round((Number(n) || 0) * 10) / 10);
 const fmtShort = (t: number) => new Date(t).toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" });
 
 export function TimelinePanel() {
