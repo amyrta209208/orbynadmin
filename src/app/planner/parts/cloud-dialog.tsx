@@ -75,18 +75,40 @@ export function CloudButton() {
   );
 }
 
+function friendlyAuthError(e: unknown) {
+  const m = errText(e);
+  if (/rate limit/i.test(m))
+    return "Too many sign-in emails were sent this hour. If you’ve set a password, choose “Sign in with password”. Otherwise try again in about an hour.";
+  if (/invalid login credentials/i.test(m)) return "Wrong email or password. If you haven’t set a password yet, use the email link instead.";
+  return m;
+}
+
 function SignInForm() {
   const cloud = useCloud();
   const [email, setEmail] = React.useState("");
   const [code, setCode] = React.useState("");
+  const [password, setPw] = React.useState("");
   const [sent, setSent] = React.useState(false);
-  const { busy, run } = useBusy();
+  const [usePassword, setUsePassword] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const run = async (fn: () => Promise<void>, ok?: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      if (ok) toast.success(ok);
+    } catch (e) {
+      toast.error(friendlyAuthError(e), { duration: 8000 });
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <form
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!sent)
+        if (usePassword) run(() => cloud.signInWithPassword(email.trim(), password), "Signed in.");
+        else if (!sent)
           run(async () => {
             await cloud.sendCode(email.trim());
             setSent(true);
@@ -95,23 +117,60 @@ function SignInForm() {
       }}
     >
       <Field label="Email">
-        <input type="email" required className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} disabled={sent} autoComplete="email" />
+        <input type="email" required className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} disabled={sent && !usePassword} autoComplete="email" />
       </Field>
-      {sent && (
-        <Field label="Code from the email" hint="Or just click the link in the email to finish signing in.">
-          <input inputMode="numeric" className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" />
+      {usePassword ? (
+        <Field label="Password">
+          <input type="password" required className={inputCls} value={password} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
         </Field>
+      ) : (
+        sent && (
+          <Field label="Code from the email" hint="Or just click the link in the email to finish signing in.">
+            <input inputMode="numeric" className={inputCls} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" />
+          </Field>
+        )
       )}
-      <div className="flex gap-2">
-        <Button type="submit" disabled={busy || !email || (sent && !code)}>
-          {sent ? "Sign in" : "Email me a sign-in link"}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy || !email || (usePassword ? !password : sent && !code)}>
+          {usePassword ? "Sign in" : sent ? "Sign in" : "Email me a sign-in link"}
         </Button>
-        {sent && (
+        {sent && !usePassword && (
           <Button type="button" variant="ghost" onClick={() => (setSent(false), setCode(""))}>
             Use another email
           </Button>
         )}
+        <Button type="button" variant="ghost" onClick={() => setUsePassword((v) => !v)}>
+          {usePassword ? "Email me a link instead" : "Sign in with password"}
+        </Button>
       </div>
+      {usePassword && <p className="text-xs text-muted-foreground">First time? Sign in once with the email link, then set a password under Cloud saving.</p>}
+    </form>
+  );
+}
+
+function PasswordForm() {
+  const cloud = useCloud();
+  const [pw, setPw] = React.useState("");
+  const { busy, run } = useBusy();
+  return (
+    <form
+      className="space-y-2 border-t pt-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(async () => {
+          await cloud.setPassword(pw);
+          setPw("");
+        }, "Password saved. Next time choose “Sign in with password”, no email needed.");
+      }}
+    >
+      <Field label="Password (optional)" hint="Set one to sign in on other devices without waiting for an email.">
+        <div className="flex gap-2">
+          <input type="password" minLength={6} className={inputCls} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" placeholder="At least 6 characters" />
+          <Button type="submit" variant="outline" disabled={busy || pw.length < 6}>
+            Save
+          </Button>
+        </div>
+      </Field>
     </form>
   );
 }
@@ -172,6 +231,7 @@ function CloudDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: 
                 Sign out
               </Button>
             </div>
+            <PasswordForm />
           </div>
         ) : (
           <SignInForm />

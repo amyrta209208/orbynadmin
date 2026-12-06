@@ -46,6 +46,17 @@ export async function verifySignInCode(email: string, token: string) {
   if (error) throw error;
 }
 
+export async function signInWithPassword(email: string, password: string) {
+  const { error } = await supabase()!.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+}
+
+/** Lets a signed-in person set a password so later sign-ins need no email. */
+export async function setPassword(password: string) {
+  const { error } = await supabase()!.auth.updateUser({ password });
+  if (error) throw error;
+}
+
 export async function signOut() {
   await supabase()?.auth.signOut();
 }
