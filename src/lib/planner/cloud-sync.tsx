@@ -91,6 +91,12 @@ const writeMark = (m: SyncMark) => localStorage.setItem(SYNC_KEY, JSON.stringify
 const msg = (e: unknown) => (e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : String(e));
 const POLL_MS = 20000;
 
+const STARTER_NAME = makePreset("garage-16").settings.name;
+/** True for the starter project nobody has worked on yet (what a new account or a fresh browser gets). */
+function isUntouchedStarter(s: PlannerState) {
+  return s.settings.name === STARTER_NAME && s.tasks.every((t) => !Number(t.actual) && !Number(t.progress) && t.status === "Not Started");
+}
+
 async function uploadAllMedia(p: string, s: PlannerState) {
   for (const id of referencedMediaIds(s)) {
     const m = await getMedia(id);
@@ -148,6 +154,13 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
     projectRef.current = p;
     setProject(p);
     localStorage.setItem(ACTIVE_KEY, JSON.stringify({ user: u.id, project: p }));
+    // remember it on the account too, so it opens again after signing out or on another device
+    const sb = supabase();
+    if (sb && u.user_metadata?.planner_project !== p) {
+      sb.auth.updateUser({ data: { planner_project: p } }).then(({ data }) => {
+        if (data.user && userRef.current?.id === data.user.id) userRef.current = data.user;
+      }, () => {});
+    }
   }, []);
 
   // pick up ?join=<project> from an invite link
@@ -299,7 +312,8 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
     enqueue(async () => {
       setStatus("syncing");
       const saved = readJSON<{ user: string; project: string }>(ACTIVE_KEY);
-      let p = saved?.user === user.id ? saved.project : user.id;
+      const remembered = typeof user.user_metadata?.planner_project === "string" ? (user.user_metadata.planner_project as string) : null;
+      let p = saved?.user === user.id ? saved.project : remembered ?? user.id;
       let cloud: CloudProject | null;
       try {
         cloud = await loadCloudProject(p);
@@ -320,7 +334,7 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
       const local = stateRef.current;
       const mark = readMark();
       const sameProject = !!mark && mark.owner === user.id && (mark.project ?? user.id) === p;
-      const localChanged = !sameProject || mark!.hash !== hash(local);
+      const localChanged = (!sameProject || mark!.hash !== hash(local)) && !isUntouchedStarter(local);
       if (!cloud) {
         baseRef.current = null;
         await pushNow(true);
@@ -370,6 +384,18 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
           } catch (e) {
             toast.error(msg(e), { duration: 10000 });
           }
+        }
+      }
+      // Signed in to your own blank starter while someone has shared a project with you: open theirs.
+      if (!join && projectRef.current === user.id && isUntouchedStarter(stateRef.current)) {
+        try {
+          const list = await sharedWithMe();
+          if (list.length && !cancelled) {
+            await switchTo(user, list[0].owner);
+            toast.success(`Opened “${list[0].name || "shared project"}”, shared by ${list[0].ownerEmail}.`);
+          }
+        } catch {
+          /* stay on your own project */
         }
       }
       await refreshShared();
