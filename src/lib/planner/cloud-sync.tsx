@@ -17,6 +17,8 @@ import {
   removeMember,
   saveCloudProject,
   sendSignInCode,
+  setPassword,
+  signInWithPassword,
   sharedWithMe,
   signOut,
   supabase,
@@ -48,6 +50,8 @@ type CloudCtx = {
   pendingJoin: string | null;
   sendCode: (email: string) => Promise<void>;
   verifyCode: (email: string, code: string) => Promise<void>;
+  signInWithPassword: (email: string, password: string) => Promise<void>;
+  setPassword: (password: string) => Promise<void>;
   signOut: () => Promise<void>;
   syncNow: () => Promise<void>;
   refreshShared: () => Promise<void>;
@@ -429,6 +433,8 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
     pendingJoin,
     sendCode: sendSignInCode,
     verifyCode: verifySignInCode,
+    signInWithPassword,
+    setPassword,
     signOut: async () => {
       await enqueue(() => pushNow());
       await signOut();
