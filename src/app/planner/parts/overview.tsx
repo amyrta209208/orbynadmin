@@ -40,30 +40,52 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
+// Collapsed by default; the open/closed choice is remembered in this browser.
+function useRememberedOpen(key: string): [boolean, () => void] {
+  const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate from localStorage once on mount
+      if (localStorage.getItem(key) === "1") setOpen(true);
+    } catch {}
+  }, [key]);
+  const toggle = () =>
+    setOpen((o) => {
+      try {
+        localStorage.setItem(key, o ? "0" : "1");
+      } catch {}
+      return !o;
+    });
+  return [open, toggle];
+}
+
 export function Overview({ m, alerts }: { m: Metrics; alerts: Alert[] }) {
   const { state } = usePlanner();
   const [open, setOpen] = React.useState(false);
+  const [progressOpen, toggleProgress] = useRememberedOpen("planner.overview.progressOpen");
+  const [alertsOpen, toggleAlerts] = useRememberedOpen("planner.overview.alertsOpen");
   const usageTone = m.budget > 0 ? (m.budgetUsage >= 100 ? "bad" : m.budgetUsage >= 85 ? "warn" : undefined) : undefined;
   // Only for the untouched 16-part starter, whose estimates sum to 125 h instead of the 135 h quoted earlier.
   const garageMismatch = state.preset === "garage-16" && state.tasks.length === 16 && m.estHours === GARAGE_STARTER_HOURS;
 
   return (
-    <div className="grid gap-4 xl:grid-cols-3">
+    <div className="grid items-start gap-4 xl:grid-cols-3">
       <section className="planner-card p-5 xl:col-span-2" aria-label="Project dashboard">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-sm text-muted-foreground">Overall progress</p>
-            <p className="text-4xl font-semibold tracking-tight tabular-nums">{Math.round(m.progress)}%</p>
-          </div>
-          <div className="text-right">
-            <span className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium ring-1", HEALTH[m.health])}>
-              <span className="size-2 rounded-full bg-current" /> {m.health}
+        <button onClick={toggleProgress} aria-expanded={progressOpen} className="flex w-full items-center justify-between gap-3 text-left">
+          <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+            Overall progress
+            <span className="tabular-nums">{Math.round(m.progress)}%</span>
+            <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1", HEALTH[m.health])}>
+              <span className="size-1.5 rounded-full bg-current" /> {m.health}
             </span>
-            <p className="mt-1 max-w-xs text-xs text-muted-foreground">
-              {m.healthReasons.length ? `Because of ${m.healthReasons.join(", ")}.` : "No blockers, overdue work or budget pressure."}
-            </p>
-          </div>
-        </div>
+          </span>
+          <IconChevronDown className={cn("size-4 shrink-0 transition-transform", progressOpen && "rotate-180")} />
+        </button>
+        {progressOpen && (
+        <>
+        <p className="mt-2 text-xs text-muted-foreground">
+          {m.healthReasons.length ? `${m.health} because of ${m.healthReasons.join(", ")}.` : "No blockers, overdue work or budget pressure."}
+        </p>
         <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(m.progress)} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${m.progress}%` }} />
         </div>
@@ -140,15 +162,24 @@ export function Overview({ m, alerts }: { m: Metrics; alerts: Alert[] }) {
             </p>
           </div>
         )}
+        </>
+        )}
       </section>
 
       <section className="planner-card p-5" aria-label="Project alerts">
-        <h2 className="text-sm font-semibold">Project Alerts</h2>
-        <ul className="mt-3 space-y-2">
-          {alerts.map((a) => (
-            <AlertRow key={a.text} a={a} />
-          ))}
-        </ul>
+        <button onClick={toggleAlerts} aria-expanded={alertsOpen} className="flex w-full items-center justify-between gap-3 text-left">
+          <h2 className="text-sm font-semibold">
+            Project Alerts <span className="font-normal text-muted-foreground">({alerts.length})</span>
+          </h2>
+          <IconChevronDown className={cn("size-4 shrink-0 transition-transform", alertsOpen && "rotate-180")} />
+        </button>
+        {alertsOpen && (
+          <ul className="mt-3 space-y-2">
+            {alerts.map((a) => (
+              <AlertRow key={a.text} a={a} />
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );
