@@ -105,7 +105,81 @@ export async function optimiseImage(file: Blob, maxSide = 1600): Promise<string>
   c.width = Math.round(img.width * scale);
   c.height = Math.round(img.height * scale);
   c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-  return file.type === "image/png" ? c.toDataURL("image/png") : c.toDataURL("image/jpeg", 0.86);
+  return canvasToDataUrl(c, file.type === "image/png");
+}
+
+const MAX_INLINE = 300_000;
+
+/** PNG only while it stays small; otherwise JPEG on white, so pictures don't bloat the project. */
+function canvasToDataUrl(c: HTMLCanvasElement, preferPng: boolean) {
+  if (preferPng) {
+    const png = c.toDataURL("image/png");
+    if (png.length <= MAX_INLINE) return png;
+  }
+  const out = document.createElement("canvas");
+  out.width = c.width;
+  out.height = c.height;
+  const g = out.getContext("2d")!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, out.width, out.height);
+  g.drawImage(c, 0, 0);
+  return out.toDataURL("image/jpeg", 0.85);
+}
+
+async function shrinkDataUrl(src: string, maxSide = 1600): Promise<string> {
+  const img = new Image();
+  await new Promise((res, rej) => {
+    img.onload = res;
+    img.onerror = rej;
+    img.src = src;
+  });
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * scale);
+  c.height = Math.round(img.height * scale);
+  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  const out = canvasToDataUrl(c, false);
+  return out.length < src.length ? out : src;
+}
+
+/**
+ * Recompress oversized inline pictures (report images, cost and structure pictures).
+ * Returns a new state when anything shrank, otherwise null. Big PNGs made the shared
+ * project too large to save to the cloud or this browser.
+ */
+export async function shrinkStateImages(state: PlannerState): Promise<PlannerState | null> {
+  if (typeof document === "undefined") return null;
+  const big = (v: string) => v.startsWith("data:image/") && !v.startsWith("data:image/gif") && !v.startsWith("data:image/svg") && v.length > MAX_INLINE;
+  const cache = new Map<string, string>();
+  const shrink = async (v: string) => {
+    if (!big(v)) return v;
+    if (!cache.has(v)) cache.set(v, await shrinkDataUrl(v).catch(() => v));
+    return cache.get(v)!;
+  };
+  let changed = false;
+  const reports = await Promise.all(
+    state.reports.map(async (r) => {
+      const srcs = [...r.content.matchAll(/src="(data:image\/[^"]+)"/g)].map((m) => m[1]).filter(big);
+      if (!srcs.length) return r;
+      let content = r.content;
+      for (const s of srcs) {
+        const out = await shrink(s);
+        if (out !== s) content = content.split(s).join(out);
+      }
+      if (content === r.content) return r;
+      changed = true;
+      return { ...r, content };
+    })
+  );
+  const costItems = await Promise.all(
+    state.costItems.map(async (c) => {
+      const image = await shrink(c.image);
+      if (image === c.image) return c;
+      changed = true;
+      return { ...c, image };
+    })
+  );
+  return changed ? { ...state, reports, costItems } : null;
 }
 
 /** Every media id referenced by the project (resources + report audio/video). */
