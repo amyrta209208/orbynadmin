@@ -82,7 +82,11 @@ export type CostItem = {
   amount3: string;
   image: string;
   description: string;
+  /** "install" = installation or building work in the hall; anything else = equipment item. */
+  kind?: CostKind;
 };
+
+export type CostKind = "item" | "install";
 
 export type Report = { id: string; title: string; content: string; updatedAt: number };
 
