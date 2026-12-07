@@ -29,7 +29,7 @@ import {
   type Member,
   type SharedProject,
 } from "./cloud";
-import { getMedia, referencedMediaIds, setMediaMirror } from "./storage";
+import { getMedia, referencedMediaIds, setMediaMirror, shrinkStateImages } from "./storage";
 import { merge3 } from "./merge";
 import { makePreset } from "./presets";
 
@@ -216,6 +216,8 @@ export function CloudProvider({ children }: { children: React.ReactNode }) {
       setStatus("syncing");
       try {
         if (withMedia) await uploadAllMedia(p, stateRef.current);
+        const smaller = await shrinkStateImages(stateRef.current);
+        if (smaller) setLocal(smaller);
         for (let attempt = 0; ; attempt++) {
           const s = stateRef.current;
           const base = baseRef.current?.project === p ? baseRef.current : null;
