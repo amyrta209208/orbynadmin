@@ -70,25 +70,23 @@ function Planner() {
     <div className="planner mx-auto flex max-w-[1600px] flex-col gap-5">
       <PlannerHeader metrics={metrics} onResources={() => setResources(true)} onVisualPdf={() => setPrinting(true)} />
       <Overview m={metrics} alerts={alerts} />
-      <div role="tablist" aria-label="Workspaces" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div role="tablist" aria-label="Workspaces" className="flex w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1">
         {VIEWS.map((v) => (
           <button
             key={v.value}
             role="tab"
             aria-selected={view === v.value}
+            title={v.hint}
             onClick={() => changeView(v.value)}
-            className={cn("ws-card planner-card flex min-h-24 items-center justify-between gap-3 px-4 py-3.5 text-left transition-all hover:-translate-y-0.5")}
+            className={cn(
+              "inline-flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
+              view === v.value && "bg-background text-foreground shadow-sm",
+            )}
           >
-            <span className="min-w-0">
-              <span className="block text-[17px] leading-tight font-bold text-[color:var(--p-ink)]">{v.label}</span>
-              <span className="mt-1 block text-xs text-muted-foreground">
-                {v.value === "tasks" ? `${state.tasks.length} tasks` : v.hint}
-              </span>
-            </span>
+            {v.label}
             {v.value === "tasks" && (
-              <span className="ws-total flex size-16 shrink-0 flex-col items-center justify-center rounded-full text-white">
-                <span className="text-[8px] font-bold tracking-widest opacity-85">TOTAL</span>
-                <span className="text-base leading-none font-bold">{fmtH(metrics.estHours).replace("h", " h")}</span>
+              <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-xs font-semibold text-primary tabular-nums">
+                {state.tasks.length} · {fmtH(metrics.estHours)}
               </span>
             )}
           </button>

@@ -141,13 +141,15 @@ export function PlannerHeader({ metrics, onResources, onVisualPdf }: { metrics: 
 
   return (
     <div className="space-y-5">
-      <div className="grid items-start gap-4 lg:grid-cols-[1fr_auto_1fr]">
-        <ThemeDots />
-        <div className="order-first min-w-0 text-center lg:order-none">
-          <h1 className="planner-title">Project planner</h1>
-          <p className="mt-2 text-sm text-muted-foreground italic">Plan tasks, track progress, organise side jobs and stay on schedule.</p>
+      <div className="flex flex-col gap-4 border-b pb-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 items-center gap-4">
+          <div className="min-w-0">
+            <h1 className="planner-title">Project planner</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Plan tasks, track progress, organise side jobs and stay on schedule.</p>
+          </div>
+          <ThemeDots />
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-2 lg:justify-end">
+        <div className="flex flex-wrap items-center gap-2 lg:justify-end">
           <SaveBadge status={saveStatus} error={saveError} />
           <CloudButton />
           <ShareButton />
@@ -215,7 +217,7 @@ export function PlannerHeader({ metrics, onResources, onVisualPdf }: { metrics: 
           />
         </div>
       </div>
-      <div className="mx-auto w-full max-w-3xl">
+      <div className="w-full">
         <TimelineStrip start={s.start} deadline={s.deadline} completion={metrics.completion} />
       </div>
       <SettingsCard health={metrics.health} />
@@ -333,12 +335,12 @@ function SettingsCard({ health }: { health: keyof typeof HEALTH_DOT }) {
 }
 
 const THEMES = [
-  { key: "indigo", label: "Indigo & Violet", c: ["#4f5bd5", "#7b4fd0"] },
-  { key: "ocean", label: "Ocean Blue", c: ["#2f6fd6", "#1aa3c8"] },
-  { key: "plum", label: "Plum & Mauve", c: ["#8a4f9e", "#c06c9b"] },
-  { key: "coral", label: "Coral & Rose", c: ["#cf5a55", "#e0869a"] },
-  { key: "amber", label: "Amber & Cobalt", c: ["#2f55c4", "#d9922e"] },
-  { key: "teal", label: "Teal & Azure", c: ["#128584", "#2b84d8"] },
+  { key: "indigo", label: "Indigo", c: ["#4f46e5", "#7c3aed"] },
+  { key: "ocean", label: "Blue", c: ["#2563eb", "#0891b2"] },
+  { key: "plum", label: "Purple", c: ["#9333ea", "#c026d3"] },
+  { key: "coral", label: "Rose", c: ["#e11d48", "#f97316"] },
+  { key: "amber", label: "Amber", c: ["#d97706", "#2563eb"] },
+  { key: "teal", label: "Teal", c: ["#0d9488", "#0284c7"] },
 ];
 const THEME_KEY = "project-planner:theme";
 
@@ -354,7 +356,7 @@ function ThemeDots() {
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
   return (
-    <div role="radiogroup" aria-label="Colour theme" className="flex w-fit items-center gap-1.5 justify-self-center rounded-full border bg-card/80 p-1.5 shadow-xs lg:justify-self-start">
+    <div role="radiogroup" aria-label="Colour theme" className="flex w-fit shrink-0 items-center gap-1 rounded-full border bg-card p-1 shadow-xs">
       {THEMES.map((t) => (
         <button
           key={t.key}
@@ -363,8 +365,8 @@ function ThemeDots() {
           aria-label={t.label}
           title={t.label}
           onClick={() => setTheme(t.key)}
-          className={cn("size-6 rounded-full transition-transform hover:scale-110", theme === t.key && "ring-2 ring-offset-2 ring-offset-card")}
-          style={{ background: `linear-gradient(135deg, ${t.c[0]} 50%, ${t.c[1]} 50%)`, ["--tw-ring-color" as string]: t.c[0] }}
+          className={cn("size-4 rounded-full transition-transform hover:scale-110", theme === t.key && "ring-2 ring-offset-1 ring-offset-card")}
+          style={{ background: t.c[0], ["--tw-ring-color" as string]: t.c[0] }}
         />
       ))}
     </div>
