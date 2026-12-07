@@ -147,6 +147,7 @@ export function normalize(s: any): PlannerState {
       amount3: str(c?.amount3),
       image: str(c?.image),
       description: str(c?.description),
+      kind: c?.kind === "install" ? "install" : "item",
     })),
     reports: (Array.isArray(s?.reports) ? s.reports : []).map((r: any) => ({
       id: str(r?.id) || uid("report"),

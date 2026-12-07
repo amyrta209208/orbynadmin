@@ -2,11 +2,11 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { IconPhoto, IconPlus, IconTrash } from "@tabler/icons-react";
+import { IconPhoto, IconPlus, IconTool, IconTrash } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { usePlanner, useConfirm } from "@/lib/planner/store";
-import type { CostItem } from "@/lib/planner/types";
+import type { CostItem, CostKind } from "@/lib/planner/types";
 import { fmtEUR, num } from "@/lib/planner/calc";
 import { uid } from "@/lib/planner/presets";
 import { optimiseImage } from "@/lib/planner/storage";
@@ -19,15 +19,25 @@ export function CostingPanel() {
   const confirm = useConfirm();
   const total = state.costItems.reduce((a, c) => a + itemTotal(c), 0);
   const patch = (id: string, p: Partial<CostItem>) => update((s) => ({ ...s, costItems: s.costItems.map((c) => (c.id === id ? { ...c, ...p } : c)) }));
-  const add = () =>
-    update((s) => ({ ...s, costItems: [...s.costItems, { id: uid("cost"), title: "", amount1: "", amount2: "", amount3: "", image: "", description: "" }] }));
+  const add = (kind: CostKind) =>
+    update((s) => ({ ...s, costItems: [...s.costItems, { id: uid("cost"), title: "", amount1: "", amount2: "", amount3: "", image: "", description: "", kind }] }));
+  const isInstall = (c: CostItem) => c.kind === "install";
+  const installTotal = state.costItems.filter(isInstall).reduce((a, c) => a + itemTotal(c), 0);
+  const nInstall = state.costItems.filter(isInstall).length;
 
   const totalEl = (
     <div className="flex items-baseline justify-between rounded-xl bg-muted/50 px-4 py-3">
       <span className="text-sm text-muted-foreground">
         Estimated total · {state.costItems.length} item{state.costItems.length === 1 ? "" : "s"}
       </span>
-      <span className="text-xl font-semibold tabular-nums">{fmtEUR(total)}</span>
+      <span className="text-right">
+        <span className="block text-xl font-semibold tabular-nums">{fmtEUR(total)}</span>
+        {nInstall > 0 && (
+          <span className="block text-xs text-muted-foreground tabular-nums">
+            Equipment {fmtEUR(total - installTotal)} · Installation / work {fmtEUR(installTotal)}
+          </span>
+        )}
+      </span>
     </div>
   );
 
@@ -36,14 +46,19 @@ export function CostingPanel() {
       title="Costing Account"
       description="Itemised estimates, separate from the hourly labour cost on the dashboard."
       actions={
-        <Button size="sm" onClick={add}>
-          <IconPlus /> Add item
-        </Button>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={() => add("install")}>
+            <IconTool /> Add installation / work
+          </Button>
+          <Button size="sm" onClick={() => add("item")}>
+            <IconPlus /> Add item
+          </Button>
+        </div>
       }
     >
       <div className="space-y-3 p-4 md:p-5">
         {totalEl}
-        {state.costItems.length === 0 && <Empty title="No cost items yet">Add items such as equipment, materials or services with up to three estimates each.</Empty>}
+        {state.costItems.length === 0 && <Empty title="No cost items yet">Add equipment items, or installation and building work in the hall, with up to three estimates each.</Empty>}
         {state.costItems.map((c, i) => (
           <CostCard
             key={c.id}
@@ -106,7 +121,16 @@ function CostCard({ item: c, n, onPatch, onRemove }: { item: CostItem; n: number
         <div className="min-w-0 space-y-3">
           <div className="flex items-center gap-3">
             <span className="text-sm font-semibold text-muted-foreground tabular-nums">{n}</span>
-            <input className={cn(inputCls, "font-medium")} placeholder="Item title" value={c.title} onChange={(e) => onPatch({ title: e.target.value })} aria-label="Item title" />
+            <input className={cn(inputCls, "font-medium")} placeholder={c.kind === "install" ? "Installation / work title" : "Item title"} value={c.title} onChange={(e) => onPatch({ title: e.target.value })} aria-label="Item title" />
+            <select
+              className={cn(inputCls, "w-auto shrink-0")}
+              value={c.kind === "install" ? "install" : "item"}
+              onChange={(e) => onPatch({ kind: e.target.value as CostKind })}
+              aria-label="Cost type"
+            >
+              <option value="item">Equipment</option>
+              <option value="install">Installation / work</option>
+            </select>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {amt("amount1", "Estimate 1 (€)")}
@@ -117,7 +141,7 @@ function CostCard({ item: c, n, onPatch, onRemove }: { item: CostItem; n: number
               <span className="flex h-9 items-center justify-end rounded-lg bg-muted/60 px-3 text-sm font-semibold tabular-nums">{fmtEUR(itemTotal(c))}</span>
             </div>
           </div>
-          <Field label="Description of the pictured item">
+          <Field label={c.kind === "install" ? "What the work includes" : "Description of the pictured item"}>
             <textarea className={cn(inputCls, "h-auto py-2")} rows={2} value={c.description} onChange={(e) => onPatch({ description: e.target.value })} />
           </Field>
         </div>
