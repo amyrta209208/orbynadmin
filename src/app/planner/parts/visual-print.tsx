@@ -2,13 +2,40 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import type { PlannerState } from "@/lib/planner/types";
-import { fmtDate, fmtEUR, fmtH, type Metrics } from "@/lib/planner/calc";
+import type { CostItem, PlannerState } from "@/lib/planner/types";
+import { fmtDate, fmtEUR, fmtH, num, type Metrics } from "@/lib/planner/calc";
 import { Gantt } from "./timeline-panel";
 import { WbsCanvas } from "./structure-panel";
 import { RiskRegister } from "./risk-panel";
+import { itemTotal } from "./costing-panel";
 
 const HEALTH_FI: Record<string, string> = { Healthy: "Hyvä", "Needs Attention": "Vaatii huomiota", "At Risk": "Riskissä" };
+
+/** One cost group (laitteet or asennustyöt) as a print table. */
+function CostTable({ title, items }: { title: string; items: CostItem[] }) {
+  if (!items.length) return null;
+  const amt = (v: string) => (num(v) ? fmtEUR(num(v)) : "–");
+  return (
+    <>
+      <h3>{title}</h3>
+      <table className="vp-table">
+        <thead>
+          <tr><th>Nimike</th><th>Arvio 1</th><th>Arvio 2</th><th>Arvio 3</th><th>Yhteensä</th></tr>
+        </thead>
+        <tbody>
+          {items.map((c) => (
+            <tr key={c.id}>
+              <td>{c.title || "–"}</td><td>{amt(c.amount1)}</td><td>{amt(c.amount2)}</td><td>{amt(c.amount3)}</td><td><b>{fmtEUR(itemTotal(c))}</b></td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr><td colSpan={4}>Yhteensä</td><td>{fmtEUR(items.reduce((a, c) => a + itemTotal(c), 0))}</td></tr>
+        </tfoot>
+      </table>
+    </>
+  );
+}
 
 const PAGE_W = 1040; // printable width of an A4 landscape page in CSS px
 
@@ -105,6 +132,23 @@ export function VisualPrint({ state, metrics, onReady }: { state: PlannerState; 
         <h2>Risk Register ({state.risks.length})</h2>
         {state.risks.length ? <RiskRegister risks={[...state.risks].sort((a, b) => b.impact * b.probability - a.impact * a.probability)} /> : <p className="vp-muted">No risks registered.</p>}
       </section>
+      {state.costItems.length > 0 && (() => {
+        const installs = state.costItems.filter((c) => c.kind === "install");
+        const equipment = state.costItems.filter((c) => c.kind !== "install");
+        const sum = (l: CostItem[]) => l.reduce((a, c) => a + itemTotal(c), 0);
+        return (
+          <section className="vp-page">
+            <h2>Kustannukset</h2>
+            <div className="vp-stats">
+              <div><b>{fmtEUR(sum(equipment))}</b><span>Laitteet</span></div>
+              <div><b>{fmtEUR(sum(installs))}</b><span>Asennus- ja rakennustyöt</span></div>
+              <div><b>{fmtEUR(sum(state.costItems))}</b><span>Yhteensä</span></div>
+            </div>
+            <CostTable title="Laitteet" items={equipment} />
+            <CostTable title="Asennus- ja rakennustyöt" items={installs} />
+          </section>
+        );
+      })()}
       {state.reports.map((r, i) => (
         <section key={r.id} className="vp-page vp-doc">
           <p className="vp-eyebrow">Chapter {i + 1}</p>
