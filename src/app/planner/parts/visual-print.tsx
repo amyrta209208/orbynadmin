@@ -2,14 +2,12 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import type { CostItem, PlannerState } from "@/lib/planner/types";
-import { fmtDate, fmtEUR, fmtH, num, type Metrics } from "@/lib/planner/calc";
+import type { Cover, CostItem, PlannerState } from "@/lib/planner/types";
+import { fmtDate, fmtEUR, num, type Metrics } from "@/lib/planner/calc";
 import { Gantt } from "./timeline-panel";
 import { WbsCanvas } from "./structure-panel";
 import { RiskRegister } from "./risk-panel";
 import { itemTotal } from "./costing-panel";
-
-const HEALTH_FI: Record<string, string> = { Healthy: "Hyvä", "Needs Attention": "Vaatii huomiota", "At Risk": "Riskissä" };
 
 /** One cost group (laitteet or asennustyöt) as a print table. */
 function CostTable({ title, items }: { title: string; items: CostItem[] }) {
@@ -34,6 +32,62 @@ function CostTable({ title, items }: { title: string; items: CostItem[] }) {
         </tfoot>
       </table>
     </>
+  );
+}
+
+const fiDate = (iso: string) => {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "–";
+  const d = new Date(t);
+  return `${d.getUTCDate()}.${d.getUTCMonth() + 1}.${d.getUTCFullYear()}`;
+};
+const isoWeek = (iso: string) => {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return null;
+  const d = new Date(t);
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  return Math.ceil(((d.getTime() - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
+};
+
+/** First page: title slide on the left, project card on the right. */
+function CoverPage({ name, start, end, cover }: { name: string; start: string; end: string; cover: Cover }) {
+  const days = (Date.parse(end) - Date.parse(start)) / 86400000;
+  const weeks = Number.isFinite(days) && days > 0 ? Math.round(days / 7) : null;
+  const wk = isoWeek(start);
+  return (
+    <section className="vp-page vp-hero">
+      <div className="vp-hero-left">
+        <h1>{name}</h1>
+        {cover.subtitle && <p className="vp-hero-sub">{cover.subtitle}</p>}
+        {cover.authors && <p className="vp-hero-sub">{cover.authors}</p>}
+        {/* eslint-disable-next-line @next/next/no-img-element -- data URL, printed as-is */}
+        {cover.image && <img src={cover.image} alt="" />}
+      </div>
+      <div className="vp-hero-right">
+        <p className="vp-kicker">Projektikortti</p>
+        {cover.course.split("\n").map((l, i) => <p key={i} className="vp-hero-line">{l}</p>)}
+        <p className="vp-kicker" style={{ marginTop: 22 }}>Aikataulu</p>
+        {weeks !== null && <p className="vp-tl-len">n. {weeks} viikkoa</p>}
+        <div className="vp-tl"><i /><span /><i /></div>
+        <div className="vp-tl-dates">
+          <div><b>{fiDate(start)}</b><small>Aloitus{wk ? ` (vko ${wk})` : ""}</small></div>
+          <div style={{ textAlign: "right" }}><b>{fiDate(end)}</b><small>Valmis</small></div>
+        </div>
+        {cover.goal && (
+          <div className="vp-goal"><p className="vp-kicker">Tavoite</p><b>{cover.goal}</b></div>
+        )}
+        {cover.outcomes.length > 0 && (
+          <>
+            <div className="vp-arrow" />
+            <div className="vp-outcome">
+              <p><span className="vp-kicker">Lopputulos</span> <b>{cover.outcomeTitle}</b></p>
+              <ol>{cover.outcomes.map((o, i) => <li key={i}><span>{i + 1}</span>{o}</li>)}</ol>
+            </div>
+          </>
+        )}
+        {cover.note && <p className="vp-hero-note">{cover.note}</p>}
+      </div>
+    </section>
   );
 }
 
@@ -84,7 +138,7 @@ function cropToContent(state: PlannerState): PlannerState {
   };
 }
 
-export function VisualPrint({ state, metrics, onReady }: { state: PlannerState; metrics: Metrics; onReady: () => void }) {
+export function VisualPrint({ state, onReady }: { state: PlannerState; metrics?: Metrics; onReady: () => void }) {
   const [host, setHost] = React.useState<HTMLElement | null>(null);
   React.useEffect(() => {
     const el = document.createElement("div");
@@ -105,17 +159,20 @@ export function VisualPrint({ state, metrics, onReady }: { state: PlannerState; 
   }, [host, onReady]);
   if (!host) return null;
   const wbsState = cropToContent(state);
-  // Stat tiles go at the bottom of the "Projektikortti" chapter (falls back to chapter 1).
-  const cardId = (state.reports.find((r) => /projektikortti/i.test(r.title)) ?? state.reports[0])?.id;
+  // With a cover page, the Projektikortti chapter would repeat it, so it is left out.
+  const reports = state.cover ? state.reports.filter((r) => !/projektikortti/i.test(r.title)) : state.reports;
   return createPortal(
     <div className="vp">
-      <section className="vp-page vp-cover">
-        <p className="vp-eyebrow">Project Planner · Visual overview</p>
-        <h1>{state.settings.name || "Project"}</h1>
-        <p className="vp-muted">
-          {fmtDate(state.settings.start)} → {fmtDate(state.settings.deadline)} · Exported {fmtDate(new Date().toISOString().slice(0, 10))}
-        </p>
-      </section>
+      {state.cover ? (
+        <CoverPage name={state.settings.name || "Projekti"} start={state.settings.start} end={state.settings.deadline} cover={state.cover} />
+      ) : (
+        <section className="vp-page vp-cover">
+          <h1>{state.settings.name || "Projekti"}</h1>
+          <p className="vp-muted">
+            {fmtDate(state.settings.start)} → {fmtDate(state.settings.deadline)}
+          </p>
+        </section>
+      )}
       <section className="vp-page">
         <h2>Project Structure</h2>
         <FitWidth maxH={640}>
@@ -149,21 +206,10 @@ export function VisualPrint({ state, metrics, onReady }: { state: PlannerState; 
           </section>
         );
       })()}
-      {state.reports.map((r, i) => (
+      {reports.map((r) => (
         <section key={r.id} className="vp-page vp-doc">
-          <p className="vp-eyebrow">Chapter {i + 1}</p>
           <h2>{r.title}</h2>
           <div className="planner-doc" dangerouslySetInnerHTML={{ __html: r.content.replace(/<figure[^>]*data-media-name="([^"]*)"[^>]*>[\s\S]*?<\/figure>/g, '<p class="vp-muted">[Media: $1]</p>') }} />
-          {r.id === cardId && (
-            <div className="vp-stats">
-              <div><b>{Math.round(metrics.progress)}%</b><span>Edistyminen</span></div>
-              <div><b>{HEALTH_FI[metrics.health] ?? metrics.health}</b><span>Tila</span></div>
-              <div><b>{metrics.total}</b><span>Tehtävät</span></div>
-              <div><b>{fmtH(metrics.estHours)}</b><span>Arvioitu</span></div>
-              <div><b>{fmtH(metrics.actHours)}</b><span>Toteutunut</span></div>
-              <div><b>{fmtEUR(metrics.estCost)}</b><span>Arvioitu työkustannus</span></div>
-            </div>
-          )}
         </section>
       ))}
     </div>,

@@ -101,6 +101,18 @@ export type Resource = {
   createdAt: number;
 };
 
+/** Optional first page of the Visual PDF (title slide + project card). */
+export type Cover = {
+  subtitle: string;
+  authors: string;
+  course: string; // one line per row
+  goal: string;
+  outcomeTitle: string;
+  outcomes: string[];
+  note: string;
+  image: string; // data URL or a path under /public, e.g. /cover/rusko-halli.jpg
+};
+
 export type PlannerState = {
   schema: number;
   preset: PresetId;
@@ -113,6 +125,7 @@ export type PlannerState = {
   activeReportId: string;
   resources: Record<ResourceCategory, Resource[]>;
   ganttZoom: number;
+  cover?: Cover;
 };
 
 /** Binary media (report audio/video, resource attachments) live in IndexedDB. */
