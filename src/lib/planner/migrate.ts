@@ -158,6 +158,20 @@ export function normalize(s: any): PlannerState {
     activeReportId: str(s?.activeReportId),
     resources: cleanResources(s?.resources),
     ganttZoom: Math.max(0.4, Math.min(3, n(s?.ganttZoom, 1))),
+    ...(s?.cover && typeof s.cover === "object"
+      ? {
+          cover: {
+            subtitle: str(s.cover.subtitle),
+            authors: str(s.cover.authors),
+            course: str(s.cover.course),
+            goal: str(s.cover.goal),
+            outcomeTitle: str(s.cover.outcomeTitle),
+            outcomes: (Array.isArray(s.cover.outcomes) ? s.cover.outcomes : []).map((o: any) => str(o)),
+            note: str(s.cover.note),
+            image: str(s.cover.image),
+          },
+        }
+      : {}),
   };
 }
 
